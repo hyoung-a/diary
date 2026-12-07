@@ -14,6 +14,8 @@
     --accent:#b5653a; --accent-soft:#f3e2d6; --sun:#c6463a; --sat:#3a6ec6; --danger:#b53a3a;
   }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{overscroll-behavior:none;overflow:hidden}
+  .sheet .body{overscroll-behavior:contain}
   html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
     font-family:-apple-system,"Samsung One","Noto Sans KR","Apple SD Gothic Neo",system-ui,sans-serif;}
   button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
@@ -59,6 +61,9 @@
   .sheet{position:fixed;inset:0;background:var(--bg);display:flex;flex-direction:column;z-index:10}
   .sheet header .title{font-size:17px}
   .sheet .body{flex:1;overflow:auto;padding:12px 16px calc(env(safe-area-inset-bottom) + 20px);display:flex;flex-direction:column;gap:10px}
+  .entry{background:var(--paper);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:6px}
+  .entry-head{display:flex;align-items:flex-start;gap:8px}
+  .entry-head .read-title{flex:1;margin:0}
   .read-title{font-size:21px;font-weight:700;margin:4px 0 0;word-break:break-all}
   .read-body{font-size:16px;line-height:1.8;white-space:pre-wrap;word-break:break-all}
   .meta{font-size:12px;color:var(--sub)}
@@ -122,13 +127,9 @@
   <header>
     <button class="icon-btn" data-close aria-label="닫기">←</button>
     <div class="title" id="rdDate"></div>
-    <button class="today-btn" id="rdEdit">수정</button>
+    <button class="today-btn" id="rdAdd">+ 한 편 더</button>
   </header>
-  <div class="body">
-    <div class="read-title" id="rdTitle"></div>
-    <div class="meta" id="rdMeta"></div>
-    <div class="read-body" id="rdBody"></div>
-  </div>
+  <div class="body" id="rdList"></div>
 </section>
 
 <!-- 쓰기/수정 -->
@@ -136,12 +137,12 @@
   <header>
     <button class="icon-btn" id="edCancel" aria-label="취소">✕</button>
     <div class="title" id="edDate"></div>
-    <button class="today-btn" id="edSave" style="background:var(--accent);color:#fff;border-color:var(--accent)">저장</button>
+    <button class="today-btn hidden" id="edDelete" style="color:var(--danger);border-color:#e9c9c9">삭제</button>
+    <button class="today-btn" id="edSave" style="background:var(--accent);color:#fff;border-color:var(--accent);padding:6px 16px">저장</button>
   </header>
   <div class="body">
     <input id="edTitle" class="field" placeholder="제목 (달력에 표시됩니다)" maxlength="60">
     <textarea id="edBody" class="field" placeholder="오늘의 이야기"></textarea>
-    <button id="edDelete" class="btn danger hidden">이 날 일기 삭제</button>
   </div>
 </section>
 
@@ -170,9 +171,9 @@
       <h3>백업</h3>
       <p id="backupStatus"></p>
       <p>백업 파일도 암호화되어 있어서, 여는 데 <b>비밀번호</b>가 필요합니다. 폰을 바꾸거나 브라우저 데이터를 지우기 전에 꼭 백업하세요.</p>
-      <button id="exportBtn" class="btn">백업 파일 내보내기</button>
+      <button id="exportBtn" class="btn">백업 보내기 (카카오톡 · 퀵 쉐어 등)</button>
       <button id="importBtn" class="btn ghost">백업 파일 불러오기</button>
-      <input id="importFile" type="file" accept=".json,application/json" class="hidden">
+      <input id="importFile" type="file" accept=".txt,.json,text/plain,application/json" class="hidden">
     </div>
     <div class="section">
       <h3>비밀번호 변경</h3>
@@ -253,7 +254,12 @@ async function open_(key, o){ return new Uint8Array(await crypto.subtle.decrypt(
 let meta = null;        // 저장된 설정 (암호화된 키 포함)
 let rawKey = null;      // 잠금 해제 중에만 메모리에 존재
 let dataKey = null;
-let entries = {};       // { 'YYYY-MM-DD': {t, b, u} } 해제 중에만 메모리에 존재
+let entries = {};       // { 'YYYY-MM-DD': [ {key, t, b, u}, ... ] } 해제 중에만 메모리에 존재
+let currentKey = null;  // 수정 중인 일기 한 편의 저장 이름 (새로 쓰는 중이면 null)
+const dayOf = k => k.split('#')[0];
+function putEntry(k, e){ const d = dayOf(k); entries[d] = (entries[d]||[]).filter(x=>x.key!==k); entries[d].push({ key:k, ...e }); entries[d].sort((a,b)=>a.key.localeCompare(b.key)); }
+function dropEntry(k){ const d = dayOf(k); entries[d] = (entries[d]||[]).filter(x=>x.key!==k); if(!entries[d].length) delete entries[d]; }
+const countAll = () => Object.values(entries).reduce((n,a)=>n+a.length, 0);
 let view = new Date(); view.setDate(1);
 let current = null;     // 열람/편집 중인 날짜
 
@@ -315,7 +321,7 @@ async function afterUnlock(){
   dataKey = await importDataKey(rawKey);
   const raw = await dbEntries(); entries = {};
   for(const [d,o] of Object.entries(raw)){
-    try{ entries[d] = JSON.parse(dec.decode(await open_(dataKey, o))); }catch(e){ console.warn('복호화 실패', d); }
+    try{ putEntry(d, JSON.parse(dec.decode(await open_(dataKey, o)))); }catch(e){ console.warn('복호화 실패', d); }
   }
   show('lock', false); enterMain();
 }
@@ -399,7 +405,7 @@ function renderMonth(){
     const c = document.createElement('button');
     c.className = 'cell' + (d.getMonth()!==m?' out':'') + (d.getDay()===0?' sun':'') + (d.getDay()===6?' sat':'') + (key===today?' today':'') + (e?' has':'');
     const dn = document.createElement('div'); dn.className='d'; dn.textContent = d.getDate(); c.appendChild(dn);
-    if(e){ const t = document.createElement('div'); t.className='t'; t.textContent = e.t || '(제목 없음)'; c.appendChild(t); }
+    if(e){ const t = document.createElement('div'); t.className='t'; t.textContent = (e[0].t || '(제목 없음)') + (e.length>1 ? ` 외 ${e.length-1}` : ''); c.appendChild(t); }
     c.onclick = ()=> e ? openRead(key) : openEdit(key);
     grid.appendChild(c);
   }
@@ -417,7 +423,7 @@ $('grid').addEventListener('touchend', e=>{
 }, {passive:true});
 
 function renderBanner(){
-  const n = Object.keys(entries).length;
+  const n = countAll();
   const days = meta.lastBackup ? Math.floor((Date.now()-meta.lastBackup)/86400000) : null;
   const need = n >= 3 && (days === null || days >= 30);
   show('backupBanner', need);
@@ -426,41 +432,54 @@ function renderBanner(){
 
 /* ================= 읽기 / 쓰기 ================= */
 document.querySelectorAll('[data-close]').forEach(b=> b.onclick = ()=> b.closest('.sheet').classList.add('hidden'));
-function openRead(key){
-  current = key; const e = entries[key];
-  $('rdDate').textContent = fmtDate(key);
-  $('rdTitle').textContent = e.t || '(제목 없음)';
-  $('rdBody').textContent = e.b || '';
-  $('rdMeta').textContent = e.u ? '마지막 수정 ' + new Date(e.u).toLocaleString('ko-KR') : '';
-  show('readSheet');
+function openRead(day){
+  current = day; const list = entries[day] || [];
+  if(!list.length){ show('readSheet', false); openEdit(day, null); return; }
+  $('rdDate').textContent = fmtDate(day);
+  const box = $('rdList'); box.innerHTML = '';
+  list.forEach(e=>{
+    const card = document.createElement('div'); card.className = 'entry';
+    const head = document.createElement('div'); head.className = 'entry-head';
+    const t = document.createElement('div'); t.className = 'read-title'; t.textContent = e.t || '(제목 없음)';
+    const ed = document.createElement('button'); ed.className = 'today-btn'; ed.textContent = '수정'; ed.onclick = ()=>{ show('readSheet', false); openEdit(day, e.key); };
+    head.append(t, ed);
+    const m = document.createElement('div'); m.className = 'meta'; m.textContent = e.u ? '마지막 수정 ' + new Date(e.u).toLocaleString('ko-KR') : '';
+    const body = document.createElement('div'); body.className = 'read-body'; body.textContent = e.b || '';
+    card.append(head, m, body); box.appendChild(card);
+  });
+  show('readSheet'); box.scrollTop = 0;
 }
-$('rdEdit').onclick = ()=>{ show('readSheet', false); openEdit(current); };
-function openEdit(key){
-  current = key; const e = entries[key];
-  $('edDate').textContent = fmtDate(key);
+$('rdAdd').onclick = ()=>{ show('readSheet', false); openEdit(current, null); };
+function findEntry(k){ return k ? (entries[dayOf(k)]||[]).find(x=>x.key===k) : null; }
+function openEdit(day, key){
+  current = day; currentKey = key || null; const e = findEntry(currentKey);
+  $('edDate').textContent = fmtDate(day);
   $('edTitle').value = e ? e.t : ''; $('edBody').value = e ? e.b : '';
   show('edDelete', !!e); show('editSheet');
   if(!e) setTimeout(()=> $('edTitle').focus(), 50);
 }
+function backToDay(){ show('editSheet', false); if(entries[current] && entries[current].length) openRead(current); }
 $('edCancel').onclick = ()=>{
-  const e = entries[current];
+  const e = findEntry(currentKey);
   const changed = $('edTitle').value !== (e?e.t:'') || $('edBody').value !== (e?e.b:'');
   if(changed && !confirm('저장하지 않고 닫을까요?')) return;
-  show('editSheet', false);
+  backToDay();
 };
 $('edSave').onclick = async ()=>{
   const t = $('edTitle').value.trim(), b = $('edBody').value;
   if(!t && !b.trim()){ toast('제목이나 내용을 입력하세요'); return; }
   const e = { t, b, u: Date.now() };
+  const k = currentKey || `${current}#${Date.now().toString(36)}${Math.random().toString(36).slice(2,6)}`;
   try{
-    await dbSet('e:'+current, await seal(dataKey, enc.encode(JSON.stringify(e))));
-    entries[current] = e; show('editSheet', false); renderMonth(); renderBanner(); openRead(current); toast('저장했습니다');
+    await dbSet('e:'+k, await seal(dataKey, enc.encode(JSON.stringify(e))));
+    putEntry(k, e); show('editSheet', false); renderMonth(); renderBanner(); openRead(current); toast('저장했습니다');
   }catch(err){ alert('저장 실패: ' + err.message); }
 };
 $('edDelete').onclick = async ()=>{
-  if(!confirm(fmtDate(current) + ' 일기를 삭제할까요?\n되돌릴 수 없습니다.')) return;
-  await dbDel('e:'+current); delete entries[current];
-  show('editSheet', false); renderMonth(); toast('삭제했습니다');
+  const e = findEntry(currentKey); if(!e) return;
+  if(!confirm(`"${e.t || '(제목 없음)'}" 일기를 삭제할까요?\n되돌릴 수 없습니다.`)) return;
+  await dbDel('e:'+currentKey); dropEntry(currentKey);
+  renderMonth(); backToDay(); toast('삭제했습니다');
 };
 
 /* ================= 검색 ================= */
@@ -468,12 +487,12 @@ $('searchBtn').onclick = ()=>{ $('q').value=''; renderResults(); show('searchShe
 $('q').addEventListener('input', renderResults);
 function renderResults(){
   const q = $('q').value.trim().toLowerCase(); const box = $('results'); box.innerHTML = '';
-  const keys = Object.keys(entries).sort().reverse()
-    .filter(k => !q || (entries[k].t||'').toLowerCase().includes(q) || (entries[k].b||'').toLowerCase().includes(q));
+  const all = Object.values(entries).flat().sort((a,b)=>b.key.localeCompare(a.key));
+  const keys = all.filter(e => !q || (e.t||'').toLowerCase().includes(q) || (e.b||'').toLowerCase().includes(q));
   if(!keys.length){ const p = document.createElement('p'); p.className='meta'; p.style.textAlign='center';
     p.textContent = q ? '검색 결과가 없습니다.' : '아직 쓴 일기가 없습니다.'; box.appendChild(p); return; }
-  keys.slice(0, 200).forEach(k=>{
-    const e = entries[k]; const r = document.createElement('button'); r.className='result';
+  keys.slice(0, 200).forEach(e=>{
+    const k = dayOf(e.key); const r = document.createElement('button'); r.className='result';
     const a = document.createElement('div'); a.className='rd'; a.textContent = fmtDate(k);
     const b = document.createElement('div'); b.className='rt'; b.textContent = e.t || '(제목 없음)';
     const c = document.createElement('div'); c.className='rs'; c.textContent = (e.b||'').replace(/\s+/g,' ').slice(0,80);
@@ -490,19 +509,29 @@ function renderSettings(){
   $('bioToggle').textContent = meta.bio ? '지문 잠금 끄기' : '지문 잠금 켜기';
   $('bioToggle').onclick = meta.bio ? disableBio : enableBio;
   $('backupStatus').textContent = meta.lastBackup ? '마지막 백업: ' + new Date(meta.lastBackup).toLocaleString('ko-KR') : '아직 백업한 적이 없습니다.';
-  $('countInfo').textContent = `저장된 일기 ${Object.keys(entries).length}개`;
+  $('countInfo').textContent = `저장된 일기 ${countAll()}개`;
   ['cpOld','cpNew1','cpNew2'].forEach(id=>$(id).value=''); $('cpErr').textContent='';
 }
-$('exportBtn').onclick = async ()=>{
+async function backupData(){
   const raw = await dbEntries();
-  const data = { app:'my-diary', v:1, exportedAt: Date.now(),
+  const data = { app:'my-diary', v:2, exportedAt: Date.now(),
     meta:{ v:meta.v, salt:meta.salt, iter:meta.iter, wrapPw:meta.wrapPw }, entries: raw };
-  const blob = new Blob([JSON.stringify(data)], {type:'application/json'});
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-  a.download = `일기백업_${ymd(new Date())}.json`; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(()=>URL.revokeObjectURL(a.href), 5000);
-  meta.lastBackup = Date.now(); await dbSet('meta', meta); renderSettings(); renderBanner();
-  toast('다운로드 폴더에 저장했습니다');
+  const n = new Date(); return { name:`일기백업_${ymd(n)}_${pad(n.getHours())}${pad(n.getMinutes())}.txt`, text: JSON.stringify(data) };
+}
+async function markBackup(){ meta.lastBackup = Date.now(); await dbSet('meta', meta); renderSettings(); renderBanner(); }
+async function downloadBackup(){
+  const b = await backupData(); const blob = new Blob([b.text], {type:'text/plain'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = b.name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 5000); await markBackup(); toast('다운로드 폴더에 저장했습니다 (내 파일 → 다운로드)');
+}
+$('exportBtn').onclick = async ()=>{
+  const b = await backupData(); let file = null; try{ file = new File([b.text], b.name, { type:'text/plain' }); }catch(e){}
+  if(file && navigator.canShare && navigator.canShare({ files:[file] })){
+    try{ await navigator.share({ files:[file], title:'일기 백업' }); await markBackup(); toast('백업을 보냈습니다'); }
+    catch(e){ if(e.name !== 'AbortError'){ toast('공유가 안 되어 다운로드 폴더에 저장합니다'); await downloadBackup(); } }
+    return;
+  }
+  await downloadBackup();
 };
 $('importBtn').onclick = ()=> $('importFile').click();
 $('importFile').onchange = async ev=>{
