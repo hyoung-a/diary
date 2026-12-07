@@ -171,7 +171,10 @@
       <h3>백업</h3>
       <p id="backupStatus"></p>
       <p>백업 파일도 암호화되어 있어서, 여는 데 <b>비밀번호</b>가 필요합니다. 폰을 바꾸거나 브라우저 데이터를 지우기 전에 꼭 백업하세요.</p>
-      <button id="exportBtn" class="btn">백업 보내기 (카카오톡 · 퀵 쉐어 등)</button>
+      <button id="saveBackupBtn" class="btn">백업 파일을 폰에 저장</button>
+      <p>저장한 뒤 <b>내 파일 → 다운로드</b>에서 백업 파일을 길게 누르고, 공유 → 카카오톡(나와의 채팅)으로 보내세요.</p>
+      <button id="exportBtn" class="btn ghost">퀵 쉐어 · 구글 드라이브로 바로 보내기</button>
+      <p>바로 보내기는 카카오톡에는 파일이 가지 않습니다.</p>
       <button id="importBtn" class="btn ghost">백업 파일 불러오기</button>
       <input id="importFile" type="file" accept=".txt,.json,text/plain,application/json" class="hidden">
     </div>
@@ -522,8 +525,9 @@ async function markBackup(){ meta.lastBackup = Date.now(); await dbSet('meta', m
 async function downloadBackup(){
   const b = await backupData(); const blob = new Blob([b.text], {type:'text/plain'});
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = b.name; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(()=>URL.revokeObjectURL(a.href), 5000); await markBackup(); toast('다운로드 폴더에 저장했습니다 (내 파일 → 다운로드)');
+  setTimeout(()=>URL.revokeObjectURL(a.href), 5000); await markBackup(); alert('백업 파일을 폰에 저장했습니다.\n\n내 파일 → 다운로드에서 파일을 길게 누르고\n공유 → 카카오톡으로 보내세요.');
 }
+$('saveBackupBtn').onclick = downloadBackup;
 $('exportBtn').onclick = async ()=>{
   const b = await backupData(); let file = null; try{ file = new File([b.text], b.name, { type:'text/plain' }); }catch(e){}
   if(file && navigator.canShare && navigator.canShare({ files:[file] })){
