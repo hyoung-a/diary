@@ -115,6 +115,7 @@
     <button class="today-btn" id="todayBtn">오늘</button>
     <button class="icon-btn" id="nextM" aria-label="다음 달">›</button>
     <button class="icon-btn" id="searchBtn" aria-label="검색">🔍</button>
+    <button class="icon-btn" id="lockTop" aria-label="지금 잠그기">🔒</button>
     <button class="icon-btn" id="settingsBtn" aria-label="설정">⚙️</button>
   </header>
   <div id="backupBanner" class="banner hidden"></div>
@@ -188,7 +189,7 @@
     </div>
     <div class="section">
       <h3>잠금</h3>
-      <p>앱을 나갔다가 1분 뒤에 돌아오면 자동으로 잠깁니다.</p>
+      <p>홈 화면으로 가거나 다른 앱·다른 탭으로 넘어가면 바로 잠깁니다. 쓰던 일기는 잠기기 전에 자동 저장됩니다.</p>
       <button id="lockNow" class="btn ghost">지금 잠그기</button>
     </div>
     <p class="meta" id="countInfo" style="text-align:center"></p>
@@ -327,6 +328,7 @@ async function afterUnlock(){
     try{ putEntry(d, JSON.parse(dec.decode(await open_(dataKey, o)))); }catch(e){ console.warn('복호화 실패', d); }
   }
   show('lock', false); enterMain();
+  if(sessionStorage.getItem('diary-autosaved')){ sessionStorage.removeItem('diary-autosaved'); toast('쓰던 일기는 자동으로 저장해 두었습니다'); }
 }
 
 /* ================= 지문 (WebAuthn PRF) =================
@@ -384,13 +386,27 @@ $('bioBtn').onclick = async ()=>{
 };
 
 /* ================= 잠금 ================= */
-function lockNow(){ rawKey = null; dataKey = null; entries = {}; current = null; $('grid').innerHTML=''; showLock(); }
+function lockNow(){
+  rawKey = null; dataKey = null; entries = {}; current = null; currentKey = null;
+  $('grid').innerHTML = ''; $('rdList').innerHTML = ''; $('edTitle').value = ''; $('edBody').value = ''; $('results').innerHTML = ''; $('q').value = '';
+  showLock();
+}
 $('lockNow').onclick = lockNow;
-let hiddenAt = 0;
-document.addEventListener('visibilitychange', ()=>{
-  if(document.hidden){ hiddenAt = Date.now(); }
-  else if(rawKey && hiddenAt && Date.now() - hiddenAt > 60000){ lockNow(); }
-});
+$('lockTop').onclick = lockNow;
+// 쓰던 일기는 잠기기 직전에 암호화해서 저장
+async function autoSaveDraft(){
+  if(!dataKey || $('editSheet').classList.contains('hidden')) return;
+  const t = $('edTitle').value.trim(), b = $('edBody').value, e0 = findEntry(currentKey);
+  if(!t && !b.trim()) return;
+  if(e0 && e0.t === t && e0.b === b) return;
+  const k = currentKey || `${current}#${Date.now().toString(36)}${Math.random().toString(36).slice(2,6)}`;
+  try{ await dbSet('e:'+k, await seal(dataKey, enc.encode(JSON.stringify({ t, b, u: Date.now() })))); sessionStorage.setItem('diary-autosaved', '1'); }catch(err){}
+}
+// 화면을 벗어나는 순간(홈으로, 다른 앱·다른 탭으로, 화면 꺼짐) 바로 잠금
+async function lockOnLeave(){ if(!rawKey) return; await autoSaveDraft(); lockNow(); }
+document.addEventListener('visibilitychange', ()=>{ if(document.hidden) lockOnLeave(); });
+window.addEventListener('pagehide', lockOnLeave);
+window.addEventListener('blur', ()=>{ setTimeout(()=>{ if(document.hidden) lockOnLeave(); }, 300); });
 
 /* ================= 달력 ================= */
 function enterMain(){ show('main'); renderMonth(); renderBanner(); }
