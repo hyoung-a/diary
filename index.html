@@ -527,7 +527,7 @@ async function downloadBackup(){
 $('exportBtn').onclick = async ()=>{
   const b = await backupData(); let file = null; try{ file = new File([b.text], b.name, { type:'text/plain' }); }catch(e){}
   if(file && navigator.canShare && navigator.canShare({ files:[file] })){
-    try{ await navigator.share({ files:[file], title:'일기 백업' }); await markBackup(); toast('백업을 보냈습니다'); }
+    try{ await navigator.share({ files:[file] }); await markBackup(); toast('백업을 보냈습니다'); }
     catch(e){ if(e.name !== 'AbortError'){ toast('공유가 안 되어 다운로드 폴더에 저장합니다'); await downloadBackup(); } }
     return;
   }
