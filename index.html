@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f6f1e9">
+<title>내 일기장</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  :root{
+    --bg:#f6f1e9; --paper:#fffdf9; --ink:#2b2622; --sub:#8a8076; --line:#e6ddd0;
+    --accent:#b5653a; --accent-soft:#f3e2d6; --sun:#c6463a; --sat:#3a6ec6; --danger:#b53a3a;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,"Samsung One","Noto Sans KR","Apple SD Gothic Neo",system-ui,sans-serif;}
+  button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+  input,textarea{font:inherit;color:inherit}
+  .hidden{display:none!important}
+
+  /* 잠금/설정 화면 */
+  .gate{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px 24px;gap:14px}
+  .gate h1{font-size:24px;margin:0 0 4px}
+  .gate p{margin:0;color:var(--sub);font-size:14px;text-align:center;line-height:1.6}
+  .gate .box{width:100%;max-width:340px;display:flex;flex-direction:column;gap:10px}
+  .field{width:100%;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--paper);font-size:16px}
+  .btn{width:100%;padding:14px;border-radius:12px;background:var(--accent);color:#fff;font-weight:600;font-size:16px}
+  .btn.ghost{background:var(--paper);color:var(--ink);border:1px solid var(--line)}
+  .btn.danger{background:var(--paper);color:var(--danger);border:1px solid #e9c9c9}
+  .btn:disabled{opacity:.5}
+  .err{color:var(--danger);font-size:14px;min-height:20px;text-align:center}
+  .warn{background:#fff4e5;border:1px solid #f0d6ad;border-radius:12px;padding:12px;font-size:13px;line-height:1.6;color:#6b4a1f}
+
+  /* 메인 */
+  #main{display:flex;flex-direction:column;height:100%}
+  header{display:flex;align-items:center;gap:4px;padding:calc(env(safe-area-inset-top) + 10px) 10px 8px;background:var(--bg)}
+  header .title{flex:1;font-size:20px;font-weight:700;padding-left:6px}
+  .icon-btn{width:40px;height:40px;border-radius:20px;display:flex;align-items:center;justify-content:center;font-size:19px}
+  .icon-btn:active{background:var(--line)}
+  .today-btn{font-size:13px;padding:6px 10px;border:1px solid var(--line);border-radius:14px;background:var(--paper)}
+  .banner{margin:0 10px 6px;padding:8px 12px;border-radius:10px;background:#fff4e5;border:1px solid #f0d6ad;font-size:13px;color:#6b4a1f}
+  .week{display:grid;grid-template-columns:repeat(7,1fr);padding:0 6px;font-size:12px;color:var(--sub);text-align:center}
+  .week div{padding:4px 0}
+  .week div:first-child{color:var(--sun)} .week div:last-child{color:var(--sat)}
+  #grid{flex:1;display:grid;grid-template-columns:repeat(7,1fr);grid-auto-rows:1fr;gap:3px;padding:3px 6px calc(env(safe-area-inset-bottom) + 8px);touch-action:pan-y}
+  .cell{background:var(--paper);border-radius:8px;padding:4px 3px;display:flex;flex-direction:column;align-items:stretch;overflow:hidden;min-height:0;text-align:left;border:1px solid transparent}
+  .cell.out{opacity:.35}
+  .cell .d{font-size:12px;font-weight:600;padding-left:2px}
+  .cell.sun .d{color:var(--sun)} .cell.sat .d{color:var(--sat)}
+  .cell.today{border-color:var(--accent)}
+  .cell.today .d{color:#fff;background:var(--accent);border-radius:9px;align-self:flex-start;padding:0 6px}
+  .cell.has{background:var(--accent-soft)}
+  .cell .t{margin-top:3px;font-size:11px;line-height:1.3;color:var(--ink);word-break:break-all;
+    display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+
+  /* 시트(전체화면 모달) */
+  .sheet{position:fixed;inset:0;background:var(--bg);display:flex;flex-direction:column;z-index:10}
+  .sheet header .title{font-size:17px}
+  .sheet .body{flex:1;overflow:auto;padding:12px 16px calc(env(safe-area-inset-bottom) + 20px);display:flex;flex-direction:column;gap:10px}
+  .read-title{font-size:21px;font-weight:700;margin:4px 0 0;word-break:break-all}
+  .read-body{font-size:16px;line-height:1.8;white-space:pre-wrap;word-break:break-all}
+  .meta{font-size:12px;color:var(--sub)}
+  #edTitle{font-size:18px;font-weight:600}
+  #edBody{flex:1;min-height:45vh;resize:none;line-height:1.7}
+  .row{display:flex;gap:8px}
+  .row .btn{flex:1}
+  .result{background:var(--paper);border-radius:12px;padding:12px;text-align:left;width:100%;display:flex;flex-direction:column;gap:4px}
+  .result .rd{font-size:12px;color:var(--accent);font-weight:600}
+  .result .rt{font-weight:600}
+  .result .rs{font-size:13px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .section{background:var(--paper);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}
+  .section h3{margin:0;font-size:15px}
+  .section p{margin:0;font-size:13px;color:var(--sub);line-height:1.6}
+  .toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 30px);transform:translateX(-50%);background:#2b2622;color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;z-index:50;max-width:90%;text-align:center}
+</style>
+</head>
+<body>
+
+<!-- 최초 설정 -->
+<section id="setup" class="gate hidden">
+  <h1>📔 내 일기장</h1>
+  <p>일기는 이 폰에만 암호화되어 저장됩니다.<br>먼저 비밀번호를 정해 주세요.</p>
+  <div class="box">
+    <input id="setPw1" class="field" type="password" placeholder="비밀번호 (8자 이상 권장)" autocomplete="new-password">
+    <input id="setPw2" class="field" type="password" placeholder="비밀번호 확인" autocomplete="new-password">
+    <div class="warn">⚠️ 이 비밀번호를 잊으면 <b>누구도 일기를 복구할 수 없습니다.</b> 종이 등 안전한 곳에 따로 적어 두세요.</div>
+    <div id="setErr" class="err"></div>
+    <button id="setBtn" class="btn">시작하기</button>
+  </div>
+</section>
+
+<!-- 잠금 화면 -->
+<section id="lock" class="gate hidden">
+  <h1>🔒 내 일기장</h1>
+  <div class="box">
+    <button id="bioBtn" class="btn hidden">👆 지문으로 열기</button>
+    <input id="lockPw" class="field" type="password" placeholder="비밀번호" autocomplete="current-password">
+    <div id="lockErr" class="err"></div>
+    <button id="lockBtn" class="btn ghost">비밀번호로 열기</button>
+  </div>
+</section>
+
+<!-- 메인 달력 -->
+<section id="main" class="hidden">
+  <header>
+    <button class="icon-btn" id="prevM" aria-label="이전 달">‹</button>
+    <div class="title" id="monthTitle"></div>
+    <button class="today-btn" id="todayBtn">오늘</button>
+    <button class="icon-btn" id="nextM" aria-label="다음 달">›</button>
+    <button class="icon-btn" id="searchBtn" aria-label="검색">🔍</button>
+    <button class="icon-btn" id="settingsBtn" aria-label="설정">⚙️</button>
+  </header>
+  <div id="backupBanner" class="banner hidden"></div>
+  <div class="week"><div>일</div><div>월</div><div>화</div><div>수</div><div>목</div><div>금</div><div>토</div></div>
+  <div id="grid"></div>
+</section>
+
+<!-- 읽기 -->
+<section id="readSheet" class="sheet hidden">
+  <header>
+    <button class="icon-btn" data-close aria-label="닫기">←</button>
+    <div class="title" id="rdDate"></div>
+    <button class="today-btn" id="rdEdit">수정</button>
+  </header>
+  <div class="body">
+    <div class="read-title" id="rdTitle"></div>
+    <div class="meta" id="rdMeta"></div>
+    <div class="read-body" id="rdBody"></div>
+  </div>
+</section>
+
+<!-- 쓰기/수정 -->
+<section id="editSheet" class="sheet hidden">
+  <header>
+    <button class="icon-btn" id="edCancel" aria-label="취소">✕</button>
+    <div class="title" id="edDate"></div>
+    <button class="today-btn" id="edSave" style="background:var(--accent);color:#fff;border-color:var(--accent)">저장</button>
+  </header>
+  <div class="body">
+    <input id="edTitle" class="field" placeholder="제목 (달력에 표시됩니다)" maxlength="60">
+    <textarea id="edBody" class="field" placeholder="오늘의 이야기"></textarea>
+    <button id="edDelete" class="btn danger hidden">이 날 일기 삭제</button>
+  </div>
+</section>
+
+<!-- 검색 -->
+<section id="searchSheet" class="sheet hidden">
+  <header>
+    <button class="icon-btn" data-close aria-label="닫기">←</button>
+    <input id="q" class="field" placeholder="제목이나 내용으로 검색" style="flex:1;padding:10px 12px">
+  </header>
+  <div class="body" id="results"></div>
+</section>
+
+<!-- 설정 -->
+<section id="settingsSheet" class="sheet hidden">
+  <header>
+    <button class="icon-btn" data-close aria-label="닫기">←</button>
+    <div class="title">설정</div>
+  </header>
+  <div class="body">
+    <div class="section">
+      <h3>지문 잠금</h3>
+      <p id="bioStatus"></p>
+      <button id="bioToggle" class="btn ghost"></button>
+    </div>
+    <div class="section">
+      <h3>백업</h3>
+      <p id="backupStatus"></p>
+      <p>백업 파일도 암호화되어 있어서, 여는 데 <b>비밀번호</b>가 필요합니다. 폰을 바꾸거나 브라우저 데이터를 지우기 전에 꼭 백업하세요.</p>
+      <button id="exportBtn" class="btn">백업 파일 내보내기</button>
+      <button id="importBtn" class="btn ghost">백업 파일 불러오기</button>
+      <input id="importFile" type="file" accept=".json,application/json" class="hidden">
+    </div>
+    <div class="section">
+      <h3>비밀번호 변경</h3>
+      <input id="cpOld" class="field" type="password" placeholder="현재 비밀번호" autocomplete="current-password">
+      <input id="cpNew1" class="field" type="password" placeholder="새 비밀번호" autocomplete="new-password">
+      <input id="cpNew2" class="field" type="password" placeholder="새 비밀번호 확인" autocomplete="new-password">
+      <div id="cpErr" class="err"></div>
+      <button id="cpBtn" class="btn ghost">비밀번호 변경</button>
+    </div>
+    <div class="section">
+      <h3>잠금</h3>
+      <p>앱을 나갔다가 1분 뒤에 돌아오면 자동으로 잠깁니다.</p>
+      <button id="lockNow" class="btn ghost">지금 잠그기</button>
+    </div>
+    <p class="meta" id="countInfo" style="text-align:center"></p>
+  </div>
+</section>
+
+<script>
+'use strict';
+/* ================= 저장소 (IndexedDB) ================= */
+const DB_NAME = 'my-diary', STORE = 'kv';
+let _db;
+function idb(){
+  if(_db) return Promise.resolve(_db);
+  return new Promise((res,rej)=>{
+    const r = indexedDB.open(DB_NAME,1);
+    r.onupgradeneeded = ()=> r.result.createObjectStore(STORE);
+    r.onsuccess = ()=>{ _db = r.result; res(_db); };
+    r.onerror = ()=> rej(r.error);
+  });
+}
+function tx(mode, fn){
+  return idb().then(db=>new Promise((res,rej)=>{
+    const t = db.transaction(STORE, mode); const s = t.objectStore(STORE);
+    let out; const r = fn(s);
+    if(r) r.onsuccess = ()=>{ out = r.result; };
+    t.oncomplete = ()=> res(out); t.onerror = ()=> rej(t.error); t.onabort = ()=> rej(t.error);
+  }));
+}
+const dbGet = k => tx('readonly', s=>s.get(k));
+const dbSet = (k,v) => tx('readwrite', s=>s.put(v,k));
+const dbDel = k => tx('readwrite', s=>s.delete(k));
+const dbClear = () => tx('readwrite', s=>s.clear());
+function dbEntries(){
+  return idb().then(db=>new Promise((res,rej)=>{
+    const out = {}; const t = db.transaction(STORE,'readonly');
+    const c = t.objectStore(STORE).openCursor();
+    c.onsuccess = ()=>{ const cur = c.result; if(!cur) return;
+      if(typeof cur.key==='string' && cur.key.startsWith('e:')) out[cur.key.slice(2)] = cur.value;
+      cur.continue(); };
+    t.oncomplete = ()=> res(out); t.onerror = ()=> rej(t.error);
+  }));
+}
+
+/* ================= 암호화 ================= */
+const enc = new TextEncoder(), dec = new TextDecoder();
+const rand = n => crypto.getRandomValues(new Uint8Array(n));
+function b64(buf){ const a = new Uint8Array(buf); let s=''; for(let i=0;i<a.length;i+=0x8000) s += String.fromCharCode.apply(null, a.subarray(i,i+0x8000)); return btoa(s); }
+const unb64 = s => Uint8Array.from(atob(s), c=>c.charCodeAt(0));
+const PBKDF2_ITER = 310000;
+
+async function keyFromPassword(pw, salt, iter){
+  const base = await crypto.subtle.importKey('raw', enc.encode(pw), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2', salt, iterations:iter, hash:'SHA-256'}, base,
+    {name:'AES-GCM', length:256}, false, ['encrypt','decrypt']);
+}
+async function keyFromBytes(bytes, info){
+  const base = await crypto.subtle.importKey('raw', bytes, 'HKDF', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({name:'HKDF', hash:'SHA-256', salt:new Uint8Array(32), info:enc.encode(info)}, base,
+    {name:'AES-GCM', length:256}, false, ['encrypt','decrypt']);
+}
+const importDataKey = raw => crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt','decrypt']);
+async function seal(key, bytes){ const iv = rand(12); const ct = await crypto.subtle.encrypt({name:'AES-GCM', iv}, key, bytes); return {iv:b64(iv), ct:b64(ct)}; }
+async function open_(key, o){ return new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM', iv:unb64(o.iv)}, key, unb64(o.ct))); }
+
+/* ================= 상태 ================= */
+let meta = null;        // 저장된 설정 (암호화된 키 포함)
+let rawKey = null;      // 잠금 해제 중에만 메모리에 존재
+let dataKey = null;
+let entries = {};       // { 'YYYY-MM-DD': {t, b, u} } 해제 중에만 메모리에 존재
+let view = new Date(); view.setDate(1);
+let current = null;     // 열람/편집 중인 날짜
+
+const $ = id => document.getElementById(id);
+const show = (id, on=true) => $(id).classList.toggle('hidden', !on);
+function toast(msg){ const d = document.createElement('div'); d.className='toast'; d.textContent=msg; document.body.appendChild(d); setTimeout(()=>d.remove(), 2600); }
+const pad = n => String(n).padStart(2,'0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const WD = ['일','월','화','수','목','금','토'];
+function fmtDate(s){ const [y,m,d] = s.split('-').map(Number); const w = new Date(y,m-1,d).getDay(); return `${y}년 ${m}월 ${d}일 (${WD[w]})`; }
+
+/* ================= 시작 ================= */
+async function boot(){
+  if(!window.crypto || !crypto.subtle){ document.body.innerHTML = '<p style="padding:30px">이 브라우저는 암호화를 지원하지 않습니다. https 주소로 열어 주세요.</p>'; return; }
+  meta = await dbGet('meta');
+  if(!meta){ show('setup'); return; }
+  showLock();
+}
+function showLock(){
+  ['main','readSheet','editSheet','searchSheet','settingsSheet','setup'].forEach(id=>show(id,false));
+  show('lock'); $('lockPw').value=''; $('lockErr').textContent='';
+  show('bioBtn', !!(meta && meta.bio));
+}
+
+/* 최초 설정 */
+$('setBtn').onclick = async ()=>{
+  const p1 = $('setPw1').value, p2 = $('setPw2').value;
+  if(p1.length < 4){ $('setErr').textContent = '비밀번호는 4자 이상이어야 합니다.'; return; }
+  if(p1 !== p2){ $('setErr').textContent = '두 비밀번호가 다릅니다.'; return; }
+  $('setBtn').disabled = true;
+  try{
+    const salt = rand(16); rawKey = rand(32);
+    const pk = await keyFromPassword(p1, salt, PBKDF2_ITER);
+    meta = { v:1, salt:b64(salt), iter:PBKDF2_ITER, wrapPw: await seal(pk, rawKey), bio:null, lastBackup:null };
+    await dbSet('meta', meta);
+    dataKey = await importDataKey(rawKey); entries = {};
+    if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{});
+    show('setup', false); enterMain();
+    if(window.PublicKeyCredential) setTimeout(()=>{ if(confirm('지문으로 열기를 켤까요?\n(설정에서 나중에 켤 수도 있습니다)')) enableBio(); }, 300);
+  }catch(e){ $('setErr').textContent = '설정 실패: ' + e.message; }
+  $('setBtn').disabled = false;
+};
+
+/* 비밀번호로 열기 */
+async function unlockWithPassword(){
+  const pw = $('lockPw').value; if(!pw) return;
+  $('lockBtn').disabled = true; $('lockErr').textContent = '확인 중…';
+  try{
+    const pk = await keyFromPassword(pw, unb64(meta.salt), meta.iter);
+    rawKey = await open_(pk, meta.wrapPw);
+    await afterUnlock();
+  }catch(e){ $('lockErr').textContent = '비밀번호가 틀렸습니다.'; }
+  $('lockBtn').disabled = false;
+}
+$('lockBtn').onclick = unlockWithPassword;
+$('lockPw').addEventListener('keydown', e=>{ if(e.key==='Enter') unlockWithPassword(); });
+
+async function afterUnlock(){
+  dataKey = await importDataKey(rawKey);
+  const raw = await dbEntries(); entries = {};
+  for(const [d,o] of Object.entries(raw)){
+    try{ entries[d] = JSON.parse(dec.decode(await open_(dataKey, o))); }catch(e){ console.warn('복호화 실패', d); }
+  }
+  show('lock', false); enterMain();
+}
+
+/* ================= 지문 (WebAuthn PRF) =================
+   지문 인증이 성공해야만 기기에서 비밀값이 나오고, 그 값으로 일기 열쇠를 풉니다.
+   PRF를 지원하지 않는 폰에서는 지문 잠금을 켜지 않습니다(가짜 잠금 방지). */
+async function prfGet(credId, prfSalt){
+  const a = await navigator.credentials.get({ publicKey:{
+    challenge: rand(32), allowCredentials:[{type:'public-key', id:credId}],
+    userVerification:'required', timeout:60000,
+    extensions:{ prf:{ eval:{ first: prfSalt } } } } });
+  const r = a.getClientExtensionResults();
+  const out = r && r.prf && r.prf.results && r.prf.results.first;
+  if(!out) throw new Error('NOPRF');
+  return new Uint8Array(out);
+}
+async function enableBio(){
+  try{
+    if(!window.PublicKeyCredential) throw new Error('NOWEBAUTHN');
+    const prfSalt = rand(32);
+    const cred = await navigator.credentials.create({ publicKey:{
+      challenge: rand(32),
+      rp:{ name:'내 일기장' },
+      user:{ id: rand(16), name:'my-diary', displayName:'내 일기장' },
+      pubKeyCredParams:[{type:'public-key', alg:-7},{type:'public-key', alg:-257}],
+      authenticatorSelection:{ authenticatorAttachment:'platform', userVerification:'required', residentKey:'preferred' },
+      timeout:60000,
+      extensions:{ prf:{ eval:{ first: prfSalt } } } } });
+    const ext = cred.getClientExtensionResults();
+    if(!ext.prf || ext.prf.enabled === false) throw new Error('NOPRF');
+    let out = ext.prf.results && ext.prf.results.first ? new Uint8Array(ext.prf.results.first) : null;
+    if(!out){ toast('한 번 더 지문을 대 주세요'); out = await prfGet(cred.rawId, prfSalt); }
+    const bk = await keyFromBytes(out, 'diary-bio-v1');
+    meta.bio = { credId:b64(cred.rawId), salt:b64(prfSalt), wrap: await seal(bk, rawKey) };
+    await dbSet('meta', meta);
+    toast('지문 잠금이 켜졌습니다'); renderSettings();
+  }catch(e){
+    if(e.message === 'NOPRF' || e.message === 'NOWEBAUTHN')
+      alert('이 폰/브라우저는 암호화와 연결된 지문 잠금을 지원하지 않습니다.\n비밀번호로만 열게 됩니다.\n(크롬에서 열면 지원될 수 있습니다)');
+    else if(e.name !== 'NotAllowedError') alert('지문 등록 실패: ' + e.message);
+  }
+}
+async function disableBio(){
+  meta.bio = null; await dbSet('meta', meta); toast('지문 잠금을 껐습니다'); renderSettings();
+}
+$('bioBtn').onclick = async ()=>{
+  $('lockErr').textContent = '';
+  try{
+    const out = await prfGet(unb64(meta.bio.credId), unb64(meta.bio.salt));
+    const bk = await keyFromBytes(out, 'diary-bio-v1');
+    rawKey = await open_(bk, meta.bio.wrap);
+    await afterUnlock();
+  }catch(e){
+    $('lockErr').textContent = e.name === 'NotAllowedError' ? '지문 인증이 취소되었습니다.' : '지문으로 열 수 없습니다. 비밀번호를 입력하세요.';
+  }
+};
+
+/* ================= 잠금 ================= */
+function lockNow(){ rawKey = null; dataKey = null; entries = {}; current = null; $('grid').innerHTML=''; showLock(); }
+$('lockNow').onclick = lockNow;
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', ()=>{
+  if(document.hidden){ hiddenAt = Date.now(); }
+  else if(rawKey && hiddenAt && Date.now() - hiddenAt > 60000){ lockNow(); }
+});
+
+/* ================= 달력 ================= */
+function enterMain(){ show('main'); renderMonth(); renderBanner(); }
+function renderMonth(){
+  const y = view.getFullYear(), m = view.getMonth();
+  $('monthTitle').textContent = `${y}년 ${m+1}월`;
+  const grid = $('grid'); grid.innerHTML = '';
+  const first = new Date(y, m, 1); const start = new Date(y, m, 1 - first.getDay());
+  const today = ymd(new Date());
+  const weeks = Math.ceil((first.getDay() + new Date(y, m+1, 0).getDate()) / 7);
+  grid.style.gridTemplateRows = `repeat(${weeks},1fr)`;
+  for(let i=0;i<weeks*7;i++){
+    const d = new Date(start); d.setDate(start.getDate()+i);
+    const key = ymd(d); const e = entries[key];
+    const c = document.createElement('button');
+    c.className = 'cell' + (d.getMonth()!==m?' out':'') + (d.getDay()===0?' sun':'') + (d.getDay()===6?' sat':'') + (key===today?' today':'') + (e?' has':'');
+    const dn = document.createElement('div'); dn.className='d'; dn.textContent = d.getDate(); c.appendChild(dn);
+    if(e){ const t = document.createElement('div'); t.className='t'; t.textContent = e.t || '(제목 없음)'; c.appendChild(t); }
+    c.onclick = ()=> e ? openRead(key) : openEdit(key);
+    grid.appendChild(c);
+  }
+}
+function moveMonth(n){ view = new Date(view.getFullYear(), view.getMonth()+n, 1); renderMonth(); }
+$('prevM').onclick = ()=> moveMonth(-1);
+$('nextM').onclick = ()=> moveMonth(1);
+$('todayBtn').onclick = ()=>{ const t = new Date(); view = new Date(t.getFullYear(), t.getMonth(), 1); renderMonth(); };
+// 좌우로 밀어서 달 이동
+let sx=0, sy=0;
+$('grid').addEventListener('touchstart', e=>{ sx=e.touches[0].clientX; sy=e.touches[0].clientY; }, {passive:true});
+$('grid').addEventListener('touchend', e=>{
+  const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+  if(Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)*1.5) moveMonth(dx < 0 ? 1 : -1);
+}, {passive:true});
+
+function renderBanner(){
+  const n = Object.keys(entries).length;
+  const days = meta.lastBackup ? Math.floor((Date.now()-meta.lastBackup)/86400000) : null;
+  const need = n >= 3 && (days === null || days >= 30);
+  show('backupBanner', need);
+  if(need) $('backupBanner').textContent = days === null ? '💾 아직 백업한 적이 없습니다. 설정에서 백업해 두세요.' : `💾 마지막 백업이 ${days}일 전입니다. 설정에서 백업해 두세요.`;
+}
+
+/* ================= 읽기 / 쓰기 ================= */
+document.querySelectorAll('[data-close]').forEach(b=> b.onclick = ()=> b.closest('.sheet').classList.add('hidden'));
+function openRead(key){
+  current = key; const e = entries[key];
+  $('rdDate').textContent = fmtDate(key);
+  $('rdTitle').textContent = e.t || '(제목 없음)';
+  $('rdBody').textContent = e.b || '';
+  $('rdMeta').textContent = e.u ? '마지막 수정 ' + new Date(e.u).toLocaleString('ko-KR') : '';
+  show('readSheet');
+}
+$('rdEdit').onclick = ()=>{ show('readSheet', false); openEdit(current); };
+function openEdit(key){
+  current = key; const e = entries[key];
+  $('edDate').textContent = fmtDate(key);
+  $('edTitle').value = e ? e.t : ''; $('edBody').value = e ? e.b : '';
+  show('edDelete', !!e); show('editSheet');
+  if(!e) setTimeout(()=> $('edTitle').focus(), 50);
+}
+$('edCancel').onclick = ()=>{
+  const e = entries[current];
+  const changed = $('edTitle').value !== (e?e.t:'') || $('edBody').value !== (e?e.b:'');
+  if(changed && !confirm('저장하지 않고 닫을까요?')) return;
+  show('editSheet', false);
+};
+$('edSave').onclick = async ()=>{
+  const t = $('edTitle').value.trim(), b = $('edBody').value;
+  if(!t && !b.trim()){ toast('제목이나 내용을 입력하세요'); return; }
+  const e = { t, b, u: Date.now() };
+  try{
+    await dbSet('e:'+current, await seal(dataKey, enc.encode(JSON.stringify(e))));
+    entries[current] = e; show('editSheet', false); renderMonth(); renderBanner(); openRead(current); toast('저장했습니다');
+  }catch(err){ alert('저장 실패: ' + err.message); }
+};
+$('edDelete').onclick = async ()=>{
+  if(!confirm(fmtDate(current) + ' 일기를 삭제할까요?\n되돌릴 수 없습니다.')) return;
+  await dbDel('e:'+current); delete entries[current];
+  show('editSheet', false); renderMonth(); toast('삭제했습니다');
+};
+
+/* ================= 검색 ================= */
+$('searchBtn').onclick = ()=>{ $('q').value=''; renderResults(); show('searchSheet'); setTimeout(()=>$('q').focus(), 50); };
+$('q').addEventListener('input', renderResults);
+function renderResults(){
+  const q = $('q').value.trim().toLowerCase(); const box = $('results'); box.innerHTML = '';
+  const keys = Object.keys(entries).sort().reverse()
+    .filter(k => !q || (entries[k].t||'').toLowerCase().includes(q) || (entries[k].b||'').toLowerCase().includes(q));
+  if(!keys.length){ const p = document.createElement('p'); p.className='meta'; p.style.textAlign='center';
+    p.textContent = q ? '검색 결과가 없습니다.' : '아직 쓴 일기가 없습니다.'; box.appendChild(p); return; }
+  keys.slice(0, 200).forEach(k=>{
+    const e = entries[k]; const r = document.createElement('button'); r.className='result';
+    const a = document.createElement('div'); a.className='rd'; a.textContent = fmtDate(k);
+    const b = document.createElement('div'); b.className='rt'; b.textContent = e.t || '(제목 없음)';
+    const c = document.createElement('div'); c.className='rs'; c.textContent = (e.b||'').replace(/\s+/g,' ').slice(0,80);
+    r.append(a,b,c);
+    r.onclick = ()=>{ show('searchSheet', false); const [y,m] = k.split('-').map(Number); view = new Date(y, m-1, 1); renderMonth(); openRead(k); };
+    box.appendChild(r);
+  });
+}
+
+/* ================= 설정 ================= */
+$('settingsBtn').onclick = ()=>{ renderSettings(); show('settingsSheet'); };
+function renderSettings(){
+  $('bioStatus').textContent = meta.bio ? '켜짐 — 잠금 화면에서 지문으로 열 수 있습니다.' : '꺼짐 — 비밀번호로만 열 수 있습니다.';
+  $('bioToggle').textContent = meta.bio ? '지문 잠금 끄기' : '지문 잠금 켜기';
+  $('bioToggle').onclick = meta.bio ? disableBio : enableBio;
+  $('backupStatus').textContent = meta.lastBackup ? '마지막 백업: ' + new Date(meta.lastBackup).toLocaleString('ko-KR') : '아직 백업한 적이 없습니다.';
+  $('countInfo').textContent = `저장된 일기 ${Object.keys(entries).length}개`;
+  ['cpOld','cpNew1','cpNew2'].forEach(id=>$(id).value=''); $('cpErr').textContent='';
+}
+$('exportBtn').onclick = async ()=>{
+  const raw = await dbEntries();
+  const data = { app:'my-diary', v:1, exportedAt: Date.now(),
+    meta:{ v:meta.v, salt:meta.salt, iter:meta.iter, wrapPw:meta.wrapPw }, entries: raw };
+  const blob = new Blob([JSON.stringify(data)], {type:'application/json'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = `일기백업_${ymd(new Date())}.json`; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 5000);
+  meta.lastBackup = Date.now(); await dbSet('meta', meta); renderSettings(); renderBanner();
+  toast('다운로드 폴더에 저장했습니다');
+};
+$('importBtn').onclick = ()=> $('importFile').click();
+$('importFile').onchange = async ev=>{
+  const f = ev.target.files[0]; ev.target.value=''; if(!f) return;
+  let data; try{ data = JSON.parse(await f.text()); }catch(e){ alert('백업 파일을 읽을 수 없습니다.'); return; }
+  if(data.app !== 'my-diary' || !data.meta || !data.entries){ alert('이 일기장의 백업 파일이 아닙니다.'); return; }
+  if(!confirm(`백업 파일의 일기 ${Object.keys(data.entries).length}개로 지금 일기장을 바꿉니다.\n현재 이 폰의 일기는 지워집니다. 계속할까요?\n\n불러온 뒤에는 백업 당시 비밀번호로 열어야 하고, 지문 잠금은 다시 켜야 합니다.`)) return;
+  await dbClear();
+  meta = { ...data.meta, bio:null, lastBackup: data.exportedAt || Date.now() };
+  await dbSet('meta', meta);
+  for(const [d,o] of Object.entries(data.entries)) await dbSet('e:'+d, o);
+  alert('불러왔습니다. 백업 당시 비밀번호로 열어 주세요.');
+  lockNow();
+};
+$('cpBtn').onclick = async ()=>{
+  const o = $('cpOld').value, n1 = $('cpNew1').value, n2 = $('cpNew2').value;
+  if(n1.length < 4){ $('cpErr').textContent = '새 비밀번호는 4자 이상이어야 합니다.'; return; }
+  if(n1 !== n2){ $('cpErr').textContent = '새 비밀번호 두 개가 다릅니다.'; return; }
+  try{ await open_(await keyFromPassword(o, unb64(meta.salt), meta.iter), meta.wrapPw); }
+  catch(e){ $('cpErr').textContent = '현재 비밀번호가 틀렸습니다.'; return; }
+  const salt = rand(16);
+  meta.salt = b64(salt); meta.iter = PBKDF2_ITER;
+  meta.wrapPw = await seal(await keyFromPassword(n1, salt, PBKDF2_ITER), rawKey);
+  await dbSet('meta', meta); renderSettings();
+  alert('비밀번호를 바꿨습니다.\n예전에 만든 백업 파일은 예전 비밀번호로 열립니다. 새로 백업해 두세요.');
+};
+
+/* 오프라인 지원 */
+if('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
+boot();
+</script>
+</body>
+</html>
